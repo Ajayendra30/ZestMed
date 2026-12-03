@@ -3,7 +3,7 @@ import { queryDatabase, uploadStorageFile, signStorageFile, removeStorageFiles, 
 import { createResourceController } from '../controllers/resourceController.js';
 import { catalogRecordValidator, inventoryDiscountValidator } from '../controllers/catalogValidation.js';
 import { getCurrentSession, endSession } from '../controllers/authController.js';
-import { sendStaffOtp, verifyStaffOtpCode } from '../controllers/staffAuthController.js';
+import { sendPortalSession, sendStaffOtp, verifyStaffOtpCode } from '../controllers/staffAuthController.js';
 import { sendPatientOtp, verifyPatientOtpCode, endPatientSession } from '../controllers/patientAuthController.js';
 import { listUsers, getUser, getCurrentUser, updateCurrentUser } from '../controllers/userController.js';
 import { getDashboardSummary, getAdminBookings, getAdminSidebarCounts } from '../controllers/adminController.js';
@@ -95,6 +95,7 @@ router.delete('/support/:id', requireAuth, requireAdmin, asyncRoute(deleteSuppor
 // MVC REST resources.
 router.post('/v1/staff-auth/:role/request-otp', asyncRoute(sendStaffOtp));
 router.post('/v1/staff-auth/:role/verify-otp', asyncRoute(verifyStaffOtpCode));
+router.post('/v1/staff-auth/:role/portal-session', asyncRoute(sendPortalSession));
 router.post('/v1/patient-auth/request-otp', asyncRoute(sendPatientOtp));
 router.post('/v1/patient-auth/verify-otp', asyncRoute(verifyPatientOtpCode));
 router.post('/v1/patient-auth/logout', requireAuth, asyncRoute(endPatientSession));

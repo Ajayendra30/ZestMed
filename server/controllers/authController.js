@@ -12,6 +12,6 @@ export const getCurrentSession = (req, res) => {
 };
 
 export const endSession = (req, res) => {
-  if (req.authType === 'staff-jwt') revokeStaffSession(req.user.jti);
+  if (req.authType === 'staff-session') revokeStaffSession(req.user.jti);
   res.json({ success: true, message: 'Session ended.' });
 };

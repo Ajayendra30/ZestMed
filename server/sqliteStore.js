@@ -121,14 +121,32 @@ sqliteDatabase.exec(`CREATE TABLE IF NOT EXISTS "patient_auth_challenges" (
 )`);
 sqliteDatabase.exec(`CREATE TABLE IF NOT EXISTS "auth_sessions" (
   jti TEXT PRIMARY KEY,
+  token_hash TEXT,
+  aud TEXT,
   user_id TEXT NOT NULL,
   phone TEXT NOT NULL,
+  name TEXT,
+  email TEXT,
   role TEXT NOT NULL,
   expires_at INTEGER NOT NULL,
   revoked_at INTEGER,
   created_at INTEGER NOT NULL
 )`);
+const existingSessionCols = new Set(
+  sqliteDatabase.prepare('PRAGMA table_info("auth_sessions")').all().map((column) => column.name),
+);
+for (const [col, def] of [
+  ['token_hash', 'TEXT'],
+  ['aud', 'TEXT'],
+  ['name', 'TEXT'],
+  ['email', 'TEXT'],
+]) {
+  if (!existingSessionCols.has(col)) {
+    sqliteDatabase.exec(`ALTER TABLE "auth_sessions" ADD COLUMN ${quoteIdentifier(col)} ${def}`);
+  }
+}
 sqliteDatabase.exec('CREATE INDEX IF NOT EXISTS "idx_auth_sessions_phone" ON "auth_sessions" (phone)');
+sqliteDatabase.exec('CREATE INDEX IF NOT EXISTS "idx_auth_sessions_token_hash" ON "auth_sessions" (token_hash)');
 
 const metaGet = sqliteDatabase.prepare('SELECT value FROM app_metadata WHERE key = ?');
 const metaSet = sqliteDatabase.prepare('INSERT INTO app_metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');

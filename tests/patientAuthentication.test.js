@@ -7,7 +7,6 @@ import { join } from 'node:path';
 const testDirectory = mkdtempSync(join(tmpdir(), 'zestmed-patient-auth-'));
 process.env.SQLITE_DATABASE_PATH = join(testDirectory, 'patient-auth.sqlite');
 process.env.SQLITE_STORAGE_PATH = join(testDirectory, 'uploads');
-process.env.JWT_SECRET = 'patient-auth-integration-test-secret-at-least-32-chars';
 
 const { sqliteDatabase } = await import('../server/sqliteStore.js');
 const { default: app } = await import('../server/app.js');
@@ -71,7 +70,8 @@ test('patient fixed testing OTP issues verified, owner-bound sessions and blocks
   assert.equal(session.user.role, 'Patient');
   assert.equal(session.user.phone, patient.phone);
   assert.equal(session.user.name, patient.full_name);
-  assert.equal(session.token.split('.').length, 3);
+  assert.ok(session.token.startsWith('zm_pat_'));
+  assert.notEqual(session.token.split('.').length, 3);
   assert.equal((await request('/api/v1/patient/reports', { token: session.token })).status, 200);
 
   const logout = await request('/api/v1/patient-auth/logout', { method: 'POST', token: session.token });

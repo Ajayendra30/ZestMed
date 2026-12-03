@@ -7,7 +7,6 @@ import { join } from 'node:path';
 const testDirectory = mkdtempSync(join(tmpdir(), 'zestmed-staff-auth-'));
 process.env.SQLITE_DATABASE_PATH = join(testDirectory, 'staff-auth.sqlite');
 process.env.SQLITE_STORAGE_PATH = join(testDirectory, 'uploads');
-process.env.JWT_SECRET = 'staff-auth-integration-test-secret-at-least-32-chars';
 
 const { sqliteDatabase } = await import('../server/sqliteStore.js');
 const { default: expressApp } = await import('../server/app.js');
@@ -17,7 +16,7 @@ process.once('exit', () => {
   rmSync(testDirectory, { recursive: true, force: true });
 });
 
-test('staff fixed testing OTP login issues role-scoped revocable JWTs and enforces production guard', async (t) => {
+test('staff fixed testing OTP login issues role-scoped revocable SQLite sessions and enforces production guard', async (t) => {
   const prevTestMode = process.env.OTP_TEST_MODE;
   const prevAdminOtp = process.env.ADMIN_TEST_OTP;
   const prevLabOtp = process.env.LAB_TEST_OTP;
@@ -106,7 +105,8 @@ test('staff fixed testing OTP login issues role-scoped revocable JWTs and enforc
   const adminSession = await adminLogin.json();
   assert.equal(adminSession.user.role, 'Admin');
   assert.equal(adminSession.user.phone, admin.phone);
-  assert.equal(adminSession.token.split('.').length, 3);
+  assert.ok(adminSession.token.startsWith('zm_stf_'));
+  assert.notEqual(adminSession.token.split('.').length, 3);
   assert.equal((await request('/api/v1/admin/dashboard', { token: adminSession.token })).status, 200);
   const restoredSession = await request('/api/v1/auth/session', { token: adminSession.token });
   assert.equal(restoredSession.status, 200);
@@ -126,8 +126,7 @@ test('staff fixed testing OTP login issues role-scoped revocable JWTs and enforc
   assert.equal(logout.status, 200);
   assert.equal((await request('/api/v1/auth/session', { token: labSession.token })).status, 401);
 
-  const adminClaims = JSON.parse(Buffer.from(adminSession.token.split('.')[1], 'base64url').toString('utf8'));
-  sqliteDatabase.prepare('UPDATE auth_sessions SET expires_at = 0 WHERE jti = ?').run(adminClaims.jti);
+  sqliteDatabase.prepare('UPDATE auth_sessions SET expires_at = 0 WHERE jti = ?').run(adminSession.user.jti);
   assert.equal((await request('/api/v1/auth/session', { token: adminSession.token })).status, 401);
 
   // Disabled in strict production without OTP_TEST_MODE
@@ -143,6 +142,22 @@ test('staff fixed testing OTP login issues role-scoped revocable JWTs and enforc
     });
     assert.equal(productionRequest.status, 503);
     assert.equal((await verifyOtp('admin', admin.phone, '222333')).status, 503);
+
+    // Direct portal-session allows accessing Admin and Lab dashboards without OTP while preserving RBAC
+    const adminPortal = await request('/api/v1/staff-auth/admin/portal-session', { method: 'POST', body: {} });
+    assert.equal(adminPortal.status, 200);
+    const adminPortalSession = await adminPortal.json();
+    assert.ok(adminPortalSession.token.startsWith('zm_stf_'));
+    assert.equal(adminPortalSession.user.role, 'Admin');
+    assert.equal((await request('/api/v1/admin/dashboard', { token: adminPortalSession.token })).status, 200);
+
+    const labPortal = await request('/api/v1/staff-auth/lab/portal-session', { method: 'POST', body: {} });
+    assert.equal(labPortal.status, 200);
+    const labPortalSession = await labPortal.json();
+    assert.ok(labPortalSession.token.startsWith('zm_stf_'));
+    assert.equal(labPortalSession.user.role, 'Lab Executive');
+    assert.equal((await request('/api/v1/lab-executives', { token: labPortalSession.token })).status, 200);
+    assert.equal((await request('/api/v1/admin/dashboard', { token: labPortalSession.token })).status, 403);
   } finally {
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;
     if (previousOtpDevMode === undefined) delete process.env.OTP_DEV_MODE; else process.env.OTP_DEV_MODE = previousOtpDevMode;

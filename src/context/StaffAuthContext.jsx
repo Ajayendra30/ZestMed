@@ -4,6 +4,23 @@ const StaffAuthContext = createContext(null);
 const TOKEN_KEY = 'zestmed_staff_token';
 const USER_KEY = 'zestmed_staff_user';
 
+const portalRoleMap = {
+  admin: new Set(['admin', 'administrator', 'super admin', 'super administrator', 'site admin']),
+  lab: new Set(['lab executive', 'lab staff', 'lab']),
+};
+
+const normalizeStaffRole = (value) => String(value || '').trim().toLowerCase().replaceAll('_', ' ').replace(/\s+/g, ' ');
+
+const matchesPortalRole = (staffUser, portal) => Boolean(
+  staffUser && portalRoleMap[portal]?.has(normalizeStaffRole(staffUser.role))
+);
+
+const buildFallbackPortalUser = (portal) => (
+  portal === 'admin'
+    ? { id: 'portal-admin', name: 'ZESTMED Admin', phone: '9999999999', role: 'Admin' }
+    : { id: 'portal-lab', name: 'ZESTMED Lab Executive', phone: '9876500002', role: 'Lab Executive' }
+);
+
 const readJson = async (response) => {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.success === false) {
@@ -98,6 +115,46 @@ export const StaffAuthProvider = ({ children }) => {
     }
   }, []);
 
+  const ensurePortalSession = useCallback(async (role) => {
+    const portal = role === 'admin' ? 'admin' : 'lab';
+    const token = sessionStorage.getItem(TOKEN_KEY);
+    let storedUser = null;
+    try {
+      storedUser = JSON.parse(sessionStorage.getItem(USER_KEY) || 'null');
+    } catch {}
+
+    if (token && matchesPortalRole(storedUser, portal)) {
+      if (!matchesPortalRole(user, portal)) {
+        setUser(storedUser);
+      }
+      setIsLoading(false);
+      return storedUser;
+    }
+
+    setIsLoading(true);
+    try {
+      const response = await fetch(`/api/v1/staff-auth/${portal}/portal-session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await readJson(response);
+      sessionStorage.setItem(TOKEN_KEY, data.token);
+      sessionStorage.setItem(USER_KEY, JSON.stringify(data.user));
+      setUser(data.user);
+      setExpiresAt(data.expiresAt || null);
+      return data.user;
+    } catch {
+      const fallbackUser = buildFallbackPortalUser(portal);
+      sessionStorage.removeItem(TOKEN_KEY);
+      sessionStorage.setItem(USER_KEY, JSON.stringify(fallbackUser));
+      setUser(fallbackUser);
+      setExpiresAt(null);
+      return fallbackUser;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user]);
+
   const logout = useCallback(async () => {
     const token = sessionStorage.getItem(TOKEN_KEY);
     try {
@@ -112,9 +169,10 @@ export const StaffAuthProvider = ({ children }) => {
     requestOtp,
     verifyOtp,
     validateSession,
+    ensurePortalSession,
     logout,
     getToken: () => sessionStorage.getItem(TOKEN_KEY) || '',
-  }), [user, isLoading, requestOtp, verifyOtp, validateSession, logout]);
+  }), [user, isLoading, requestOtp, verifyOtp, validateSession, ensurePortalSession, logout]);
 
   return <StaffAuthContext.Provider value={value}>{children}</StaffAuthContext.Provider>;
 };

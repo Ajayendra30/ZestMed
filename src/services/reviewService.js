@@ -152,7 +152,7 @@ export async function fetchReviews(filters = {}) {
         databaseResponded = true;
         dbReviews = Array.isArray(revData) ? revData.map(normalizeReview).filter(Boolean) : [];
       } else {
-        console.error('[ReviewService] SQLite reviews query failed:', revErr.message);
+        console.warn('[ReviewService] SQLite reviews query unavailable:', revErr.message);
       }
 
       if (revErr || dbReviews.length === 0) {
@@ -167,11 +167,11 @@ export async function fetchReviews(filters = {}) {
           databaseResponded = true;
           dbReviews = Array.isArray(inqData) ? inqData.map(normalizeReview).filter(Boolean) : [];
         } else {
-          console.error('[ReviewService] SQLite legacy review query failed:', inqErr.message);
+          console.warn('[ReviewService] SQLite legacy review query unavailable:', inqErr.message);
         }
       }
     } catch (err) {
-      console.error('[ReviewService] SQLite fetch error:', err);
+      console.warn('[ReviewService] SQLite fetch unavailable:', err?.message || err);
     }
   }
 

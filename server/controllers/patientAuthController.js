@@ -12,7 +12,7 @@ export const verifyPatientOtpCode = (req, res) => {
 };
 
 export const endPatientSession = (req, res) => {
-  if (req.authType !== 'patient-jwt' || !req.user?.jti) {
+  if (req.authType !== 'patient-session' || !req.user?.jti) {
     throw new ApiError(401, 'A verified patient session is required.', 'PATIENT_SESSION_REQUIRED');
   }
   revokePatientSession(req.user.jti);

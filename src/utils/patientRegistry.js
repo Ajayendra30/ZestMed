@@ -1,6 +1,6 @@
 // src/utils/patientRegistry.js
 // Central Registered Patients Directory for ZESTMED with SQLite Sync
-import { savePatientProfile, isDemoBooking } from '../services/databaseService';
+import { savePatientProfile, isDemoBooking } from '../services/databaseService.js';
 
 export const DEFAULT_REGISTERED_PATIENTS = [];
 

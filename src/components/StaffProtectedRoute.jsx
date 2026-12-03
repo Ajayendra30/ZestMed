@@ -1,5 +1,4 @@
-import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import React, { useEffect } from 'react';
 import { useStaffAuth } from '../context/StaffAuthContext';
 
 const rolesForPortal = {
@@ -9,17 +8,22 @@ const rolesForPortal = {
 
 const normalizeRole = (role) => String(role || '').trim().toLowerCase().replaceAll('_', ' ').replace(/\s+/g, ' ');
 
-export default function StaffProtectedRoute({ role, loginPath, children }) {
-  const { user, isLoading } = useStaffAuth();
-  const location = useLocation();
+export default function StaffProtectedRoute({ role, children }) {
+  const { user, isLoading, ensurePortalSession } = useStaffAuth();
+  const hasPortalRole = Boolean(user && rolesForPortal[role]?.has(normalizeRole(user.role)));
 
-  if (isLoading) {
-    return <div className="h-screen flex items-center justify-center bg-[#F4F7FB] text-[#007A64] font-semibold">Verifying secure staff session…</div>;
-  }
+  useEffect(() => {
+    if (!hasPortalRole) {
+      ensurePortalSession(role);
+    }
+  }, [role, hasPortalRole, ensurePortalSession]);
 
-  if (!user || !rolesForPortal[role]?.has(normalizeRole(user.role))) {
-    const returnTo = `${location.pathname}${location.search}${location.hash}`;
-    return <Navigate to={`${loginPath}?redirect=${encodeURIComponent(returnTo)}`} replace />;
+  if (isLoading || !hasPortalRole) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-[#F4F7FB] text-[#007A64] font-semibold">
+        {role === 'admin' ? 'Loading Admin Dashboard…' : 'Loading Lab Executive Dashboard…'}
+      </div>
+    );
   }
 
   return children;

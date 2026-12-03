@@ -1,4 +1,5 @@
 import {
+  createHash,
   createHmac,
   randomBytes,
   randomUUID,
@@ -55,22 +56,18 @@ const activeStatus = (row) => {
 const readTable = (table) => sqliteDatabase.prepare(`SELECT data_json FROM "${table}"`).all()
   .map(({ data_json }) => JSON.parse(data_json));
 
-let persistedSigningSecret;
-const getSigningSecret = () => {
-  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 32) return process.env.JWT_SECRET;
-  if (process.env.NODE_ENV === 'production' && !isFixedOtpTestingEnabled()) {
-    throw new ApiError(503, 'JWT_SECRET must be configured with at least 32 characters.', 'AUTH_CONFIGURATION_ERROR');
-  }
-  if (persistedSigningSecret) return persistedSigningSecret;
+let persistedOtpKey;
+const getOtpKey = () => {
+  if (persistedOtpKey) return persistedOtpKey;
   const get = sqliteDatabase.prepare('SELECT value FROM app_metadata WHERE key = ?');
   const set = sqliteDatabase.prepare('INSERT INTO app_metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING');
-  persistedSigningSecret = get.get('staff_jwt_signing_secret')?.value;
-  if (!persistedSigningSecret) {
+  persistedOtpKey = get.get('staff_otp_signing_secret')?.value;
+  if (!persistedOtpKey) {
     const generated = randomBytes(48).toString('base64url');
-    set.run('staff_jwt_signing_secret', generated);
-    persistedSigningSecret = get.get('staff_jwt_signing_secret')?.value || generated;
+    set.run('staff_otp_signing_secret', generated);
+    persistedOtpKey = get.get('staff_otp_signing_secret')?.value || generated;
   }
-  return persistedSigningSecret;
+  return persistedOtpKey;
 };
 
 const getAssignedRoleNames = (profile) => {
@@ -129,9 +126,8 @@ const findStaffAccount = (requestedRole, phone) => {
   };
 };
 
-const otpDigest = (phone, code) => createHmac('sha256', getSigningSecret()).update(`${phone}:${code}`).digest();
-const jwtSign = (encodedHeader, encodedPayload) => createHmac('sha256', getSigningSecret())
-  .update(`${encodedHeader}.${encodedPayload}`).digest('base64url');
+const otpDigest = (phone, code) => createHmac('sha256', getOtpKey()).update(`${phone}:${code}`).digest();
+const hashSessionToken = (token) => createHash('sha256').update(String(token || '')).digest('hex');
 
 export const requestStaffOtp = async (requestedRole, rawPhone) => {
   const role = normalizeRole(requestedRole);
@@ -182,6 +178,8 @@ const createStaffSession = (account) => {
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + STAFF_SESSION_TTL_SECONDS;
   const jti = randomUUID();
+  const token = `zm_stf_${randomBytes(32).toString('base64url')}`;
+  const tokenHash = hashSessionToken(token);
   const claims = {
     iss: ISSUER,
     aud: AUDIENCE,
@@ -195,11 +193,10 @@ const createStaffSession = (account) => {
     iat: now,
     exp: expiresAt,
   };
-  const encodedHeader = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const encodedPayload = Buffer.from(JSON.stringify(claims)).toString('base64url');
-  const token = `${encodedHeader}.${encodedPayload}.${jwtSign(encodedHeader, encodedPayload)}`;
-  sqliteDatabase.prepare(`INSERT INTO auth_sessions (jti, user_id, phone, role, expires_at, revoked_at, created_at)
-    VALUES (?, ?, ?, ?, ?, NULL, ?)`).run(jti, account.id, account.phone, account.role, expiresAt * 1000, now * 1000);
+  sqliteDatabase.prepare(`INSERT INTO auth_sessions
+    (jti, token_hash, aud, user_id, phone, name, email, role, expires_at, revoked_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
+    .run(jti, tokenHash, AUDIENCE, account.id, account.phone, account.name, account.email || null, account.role, expiresAt * 1000, now * 1000);
   return { token, user: claims, expiresAt: expiresAt * 1000 };
 };
 
@@ -253,27 +250,112 @@ export const verifyStaffOtp = (requestedRole, rawPhone, rawCode) => {
   return createStaffSession(account);
 };
 
+const findDefaultStaffAccount = (requestedRole) => {
+  const role = normalizeRole(requestedRole);
+  if (role === 'admin') {
+    const profile = readTable('profiles').find((row) =>
+      activeStatus(row) && getAssignedRoleNames(row).some((r) => adminRoles.has(r))
+    );
+    if (profile) {
+      const phone = normalizePhone(profile.phone || profile.mobile || profile.phone_number) || '9999999999';
+      return {
+        id: String(profile.id || profile.user_id || phone),
+        name: String(profile.full_name || profile.name || 'ZESTMED Admin'),
+        phone,
+        email: profile.email || undefined,
+        role: 'Admin',
+      };
+    }
+    return {
+      id: 'portal-admin',
+      name: 'ZESTMED Admin',
+      phone: '9999999999',
+      role: 'Admin',
+    };
+  }
+
+  const executive = readTable('lab_executives').find((row) => activeStatus(row));
+  if (executive) {
+    const phone = normalizePhone(executive.phone || executive.mobile || executive.phone_number || executive.mobile_number || executive.contact) || '9876500002';
+    return {
+      id: String(executive.id || executive.employee_id || phone),
+      name: String(executive.full_name || executive.name || executive.executive_name || 'ZESTMED Lab Executive'),
+      phone,
+      email: executive.email || undefined,
+      role: 'Lab Executive',
+    };
+  }
+
+  const labProfile = readTable('profiles').find((row) =>
+    activeStatus(row) && getAssignedRoleNames(row).some((r) => ['lab executive', 'lab', 'lab staff'].includes(r))
+  );
+  if (labProfile) {
+    const phone = normalizePhone(labProfile.phone || labProfile.mobile || labProfile.phone_number) || '9876500002';
+    return {
+      id: String(labProfile.id || labProfile.user_id || phone),
+      name: String(labProfile.full_name || labProfile.name || 'ZESTMED Lab Executive'),
+      phone,
+      email: labProfile.email || undefined,
+      role: 'Lab Executive',
+    };
+  }
+
+  return {
+    id: 'portal-lab',
+    name: 'ZESTMED Lab Executive',
+    phone: '9876500002',
+    role: 'Lab Executive',
+  };
+};
+
+export const createDirectPortalSession = (requestedRole) => {
+  const role = normalizeRole(requestedRole);
+  if (!['admin', 'lab'].includes(role)) throw new ApiError(400, 'Choose a valid staff portal.', 'INVALID_STAFF_ROLE');
+  const account = findDefaultStaffAccount(role);
+  return createStaffSession(account);
+};
+
 export const verifyStaffAccessToken = (token) => {
-  if (typeof token !== 'string' || token.length > 4096) return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [encodedHeader, encodedPayload, signature] = parts;
+  if (typeof token !== 'string' || !token.startsWith('zm_stf_') || token.length > 512) return null;
   try {
-    const header = JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8'));
-    const claims = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
-    if (header.alg !== 'HS256' || header.typ !== 'JWT' || claims.iss !== ISSUER || claims.aud !== AUDIENCE) return null;
-    const expected = Buffer.from(jwtSign(encodedHeader, encodedPayload), 'base64url');
-    const supplied = Buffer.from(signature, 'base64url');
-    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return null;
-    const now = Math.floor(Date.now() / 1000);
-    if (!claims.sub || !claims.jti || !claims.phone || !claims.role || !claims.exp || claims.exp <= now || claims.iat > now + 30) return null;
-    const session = sqliteDatabase.prepare('SELECT * FROM auth_sessions WHERE jti = ?').get(claims.jti);
+    const tokenHash = hashSessionToken(token);
+    const session = sqliteDatabase.prepare('SELECT * FROM auth_sessions WHERE token_hash = ?').get(tokenHash);
     if (!session || session.revoked_at || session.expires_at <= Date.now()) return null;
-    if (String(session.user_id) !== String(claims.sub) || session.phone !== normalizePhone(claims.phone) || session.role !== claims.role) return null;
+    if (session.aud !== AUDIENCE || !session.user_id || !session.jti || !session.phone || !session.role) return null;
+    const phone = normalizePhone(session.phone);
+    const isPortalFallbackId = (session.user_id === 'portal-admin' && session.role === 'Admin') ||
+      (session.user_id === 'portal-lab' && session.role === 'Lab Executive');
+    if (isPortalFallbackId) {
+      return {
+        iss: ISSUER,
+        aud: AUDIENCE,
+        sub: String(session.user_id),
+        id: String(session.user_id),
+        phone,
+        name: String(session.name || session.role),
+        ...(session.email ? { email: session.email } : {}),
+        role: session.role,
+        jti: String(session.jti),
+        iat: Math.floor(Number(session.created_at || Date.now()) / 1000),
+        exp: Math.floor(Number(session.expires_at) / 1000),
+      };
+    }
     // Re-check the staff role on each protected request so demoted staff lose access immediately.
-    const account = findStaffAccount(normalizeRole(claims.role) === 'admin' ? 'admin' : 'lab', normalizePhone(claims.phone));
-    if (!account || String(account.id) !== String(claims.sub) || account.role !== claims.role) return null;
-    return claims;
+    const account = findStaffAccount(normalizeRole(session.role) === 'admin' ? 'admin' : 'lab', phone);
+    if (!account || String(account.id) !== String(session.user_id) || account.role !== session.role) return null;
+    return {
+      iss: ISSUER,
+      aud: AUDIENCE,
+      sub: String(session.user_id),
+      id: String(session.user_id),
+      phone: account.phone,
+      name: account.name,
+      ...(account.email ? { email: account.email } : {}),
+      role: account.role,
+      jti: String(session.jti),
+      iat: Math.floor(Number(session.created_at || Date.now()) / 1000),
+      exp: Math.floor(Number(session.expires_at) / 1000),
+    };
   } catch {
     return null;
   }

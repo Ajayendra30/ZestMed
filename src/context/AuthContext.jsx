@@ -23,12 +23,10 @@ const AuthContext = createContext(null);
 const hasVerifiedPatientToken = (phone) => {
   try {
     const token = sessionStorage.getItem('zestmed_patient_token');
-    const payload = token?.split('.')?.[1];
-    if (!payload) return false;
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const claims = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')));
-    const tokenPhone = normalizePhone(claims.phone || '');
-    return claims.aud === 'zestmed-patient' && claims.role === 'Patient' && tokenPhone === normalizePhone(phone) && Number(claims.exp) * 1000 > Date.now();
+    if (!token || !token.startsWith('zm_pat_')) return false;
+    const meta = JSON.parse(sessionStorage.getItem('zestmed_patient_token_meta') || 'null');
+    const tokenPhone = normalizePhone(meta?.phone || '');
+    return meta?.role === 'Patient' && tokenPhone === normalizePhone(phone) && Number(meta?.expiresAt || 0) > Date.now();
   } catch {
     return false;
   }
@@ -38,6 +36,7 @@ const revokeStoredPatientToken = () => {
   const token = sessionStorage.getItem('zestmed_patient_token');
   if (token) fetch('/api/v1/patient-auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   sessionStorage.removeItem('zestmed_patient_token');
+  sessionStorage.removeItem('zestmed_patient_token_meta');
 };
 
 export const AuthProvider = ({ children }) => {

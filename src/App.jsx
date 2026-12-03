@@ -30,7 +30,6 @@ import PhysiotherapyDetailPage from './pages/PhysiotherapyDetailPage';
 import PhysiotherapyBookingPage from './pages/PhysiotherapyBookingPage';
 import AboutPage from './pages/AboutPage';
 import AuthPage from './pages/AuthPage';
-import StaffLoginPage from './pages/StaffLoginPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import StaffProtectedRoute from './components/StaffProtectedRoute';
 import BookDoctorModal from './components/BookDoctorModal';
@@ -85,22 +84,18 @@ function AppContent() {
   // =========================================================================
   const isAdminPortal = location.pathname.startsWith('/admin') || location.pathname === '/admin-dashboard' ||
     location.pathname.startsWith('/admin-dashboard/') || activeSubdomain === 'admin';
-  const isAdminLoginPath = location.pathname === '/admin/login' || location.pathname === '/admin-login' ||
-    (activeSubdomain === 'admin' && (location.pathname === '/' || location.pathname === '/login'));
   if (isAdminPortal) {
     return (
       <div className="h-screen w-full overflow-hidden bg-[#F4F7FB]">
         <ErrorBoundary>
-          {isAdminLoginPath ? <StaffLoginPage role="admin" /> : (
-            <StaffProtectedRoute role="admin" loginPath="/admin/login">
-              <Routes>
-                <Route path="/admin" element={<AdminDashboardPage />} />
-                <Route path="/admin/*" element={<AdminDashboardPage />} />
-                <Route path="/admin-dashboard" element={<AdminDashboardPage />} />
-                <Route path="*" element={<AdminDashboardPage />} />
-              </Routes>
-            </StaffProtectedRoute>
-          )}
+          <StaffProtectedRoute role="admin">
+            <Routes>
+              <Route path="/admin" element={<AdminDashboardPage />} />
+              <Route path="/admin/*" element={<AdminDashboardPage />} />
+              <Route path="/admin-dashboard" element={<AdminDashboardPage />} />
+              <Route path="*" element={<AdminDashboardPage />} />
+            </Routes>
+          </StaffProtectedRoute>
           <ToastContainer />
         </ErrorBoundary>
       </div>
@@ -129,22 +124,18 @@ function AppContent() {
     location.pathname.startsWith('/lab-test/');
 
   const isLabPortal = !isConsumerDiagnosticPath && (isLabExecutivePath || activeSubdomain === 'lab');
-  const isLabLoginPath = location.pathname === '/lab/login' || location.pathname === '/lab-login' ||
-    (activeSubdomain === 'lab' && (location.pathname === '/' || location.pathname === '/login'));
   if (isLabPortal) {
     return (
       <div className="h-screen w-full overflow-hidden bg-[#F4F7FB]">
         <ErrorBoundary>
-          {isLabLoginPath ? <StaffLoginPage role="lab" /> : (
-            <StaffProtectedRoute role="lab" loginPath="/lab/login">
-              <Routes>
-                <Route path="/lab" element={<LabDashboardPage />} />
-                <Route path="/lab/*" element={<LabDashboardPage />} />
-                <Route path="/lab-dashboard" element={<LabDashboardPage />} />
-                <Route path="*" element={<LabDashboardPage />} />
-              </Routes>
-            </StaffProtectedRoute>
-          )}
+          <StaffProtectedRoute role="lab">
+            <Routes>
+              <Route path="/lab" element={<LabDashboardPage />} />
+              <Route path="/lab/*" element={<LabDashboardPage />} />
+              <Route path="/lab-dashboard" element={<LabDashboardPage />} />
+              <Route path="*" element={<LabDashboardPage />} />
+            </Routes>
+          </StaffProtectedRoute>
           <ToastContainer />
         </ErrorBoundary>
       </div>

@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { sqliteDatabase } from '../sqliteStore.js';
 import { ApiError } from '../utils/apiError.js';
 
@@ -37,24 +37,22 @@ const getConfiguredPatientTestOtp = () => {
   return configured;
 };
 
-const getSigningSecret = () => {
-  const configured = String(process.env.JWT_SECRET || '');
-  if (configured.length >= 32) return configured;
-  if (process.env.NODE_ENV === 'production' && !isFixedOtpTestingEnabled()) {
-    throw new ApiError(503, 'JWT_SECRET must be configured with at least 32 characters.', 'AUTH_CONFIGURATION_ERROR');
-  }
+let cachedPatientOtpKey;
+const getOtpKey = () => {
+  if (cachedPatientOtpKey) return cachedPatientOtpKey;
   const get = sqliteDatabase.prepare('SELECT value FROM app_metadata WHERE key = ?');
   const set = sqliteDatabase.prepare('INSERT INTO app_metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING');
-  let secret = get.get('patient_jwt_signing_secret')?.value;
+  let secret = get.get('patient_otp_signing_secret')?.value;
   if (!secret) {
-    set.run('patient_jwt_signing_secret', randomBytes(48).toString('base64url'));
-    secret = get.get('patient_jwt_signing_secret')?.value;
+    set.run('patient_otp_signing_secret', randomBytes(48).toString('base64url'));
+    secret = get.get('patient_otp_signing_secret')?.value;
   }
+  cachedPatientOtpKey = secret;
   return secret;
 };
 
-const digestOtp = (phone, code) => createHmac('sha256', getSigningSecret()).update(`${phone}:${code}`).digest();
-const signJwt = (header, payload) => createHmac('sha256', getSigningSecret()).update(`${header}.${payload}`).digest('base64url');
+const digestOtp = (phone, code) => createHmac('sha256', getOtpKey()).update(`${phone}:${code}`).digest();
+const hashSessionToken = (token) => createHash('sha256').update(String(token || '')).digest('hex');
 const readRows = (table) => sqliteDatabase.prepare(`SELECT data_json FROM "${table}"`).all().map(({ data_json }) => JSON.parse(data_json));
 
 const findPatientProfile = (phone) => readRows('profiles').find((row) => normalizePhone(row.phone || row.mobile || row.phone_number) === phone) || null;
@@ -116,19 +114,21 @@ const createPatientSession = (phone) => {
   const profile = findPatientProfile(phone);
   if (isStaffPhone(phone)) throw new ApiError(403, 'Staff accounts must use their authorized staff portal.', 'PATIENT_ACCOUNT_UNAUTHORIZED');
   const id = String(profile?.id || phone);
+  const name = String(profile?.full_name || profile?.name || 'Patient');
+  const email = profile?.email || null;
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + PATIENT_SESSION_TTL_SECONDS;
   const jti = randomUUID();
+  const token = `zm_pat_${randomBytes(32).toString('base64url')}`;
+  const tokenHash = hashSessionToken(token);
   const claims = {
     iss: 'zestmed-api', aud: 'zestmed-patient', sub: id, id, phone,
-    name: String(profile?.full_name || profile?.name || 'Patient'),
-    ...(profile?.email ? { email: profile.email } : {}), role: 'Patient', jti, iat: now, exp: expiresAt,
+    name, ...(email ? { email } : {}), role: 'Patient', jti, iat: now, exp: expiresAt,
   };
-  const encodedHeader = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const encodedPayload = Buffer.from(JSON.stringify(claims)).toString('base64url');
-  const token = `${encodedHeader}.${encodedPayload}.${signJwt(encodedHeader, encodedPayload)}`;
-  sqliteDatabase.prepare(`INSERT INTO auth_sessions (jti, user_id, phone, role, expires_at, revoked_at, created_at)
-    VALUES (?, ?, ?, ?, ?, NULL, ?)`).run(jti, id, phone, 'Patient', expiresAt * 1000, now * 1000);
+  sqliteDatabase.prepare(`INSERT INTO auth_sessions
+    (jti, token_hash, aud, user_id, phone, name, email, role, expires_at, revoked_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
+    .run(jti, tokenHash, 'zestmed-patient', id, phone, name, email, 'Patient', expiresAt * 1000, now * 1000);
   return { token, user: claims, expiresAt: expiresAt * 1000 };
 };
 
@@ -191,24 +191,28 @@ export const verifyPatientOtp = (rawPhone, rawCode) => {
 };
 
 export const verifyPatientAccessToken = (token) => {
-  if (typeof token !== 'string' || token.length > 4096) return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [encodedHeader, encodedPayload, signature] = parts;
+  if (typeof token !== 'string' || !token.startsWith('zm_pat_') || token.length > 512) return null;
   try {
-    const header = JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8'));
-    const claims = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
-    if (header.alg !== 'HS256' || header.typ !== 'JWT' || claims.iss !== 'zestmed-api' || claims.aud !== 'zestmed-patient' || claims.role !== 'Patient') return null;
-    const expected = Buffer.from(signJwt(encodedHeader, encodedPayload), 'base64url');
-    const supplied = Buffer.from(signature, 'base64url');
-    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return null;
-    const now = Math.floor(Date.now() / 1000);
-    if (!claims.sub || !claims.jti || !/^[6-9]\d{9}$/.test(normalizePhone(claims.phone)) || !claims.exp || claims.exp <= now || claims.iat > now + 30) return null;
-    const session = sqliteDatabase.prepare('SELECT * FROM auth_sessions WHERE jti = ?').get(claims.jti);
-    if (!session || session.revoked_at || session.expires_at <= Date.now() || session.role !== 'Patient') return null;
-    if (String(session.user_id) !== String(claims.sub) || normalizePhone(session.phone) !== normalizePhone(claims.phone)) return null;
-    if (isStaffPhone(normalizePhone(claims.phone))) return null;
-    return claims;
+    const tokenHash = hashSessionToken(token);
+    const session = sqliteDatabase.prepare('SELECT * FROM auth_sessions WHERE token_hash = ?').get(tokenHash);
+    if (!session || session.revoked_at || session.expires_at <= Date.now()) return null;
+    if (session.aud !== 'zestmed-patient' || session.role !== 'Patient') return null;
+    const phone = normalizePhone(session.phone);
+    if (!session.user_id || !session.jti || !/^[6-9]\d{9}$/.test(phone)) return null;
+    if (isStaffPhone(phone)) return null;
+    return {
+      iss: 'zestmed-api',
+      aud: 'zestmed-patient',
+      sub: String(session.user_id),
+      id: String(session.user_id),
+      phone,
+      name: String(session.name || 'Patient'),
+      ...(session.email ? { email: session.email } : {}),
+      role: 'Patient',
+      jti: String(session.jti),
+      iat: Math.floor(Number(session.created_at || Date.now()) / 1000),
+      exp: Math.floor(Number(session.expires_at) / 1000),
+    };
   } catch {
     return null;
   }

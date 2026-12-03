@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/databaseClient.js';
+import { getStaticCatalogRecords, shouldUseCatalogFallbackResponse } from './catalogFallback.js';
 
 const catalogPaths = Object.freeze({
   doctors: '/api/v1/doctors',
@@ -28,7 +29,19 @@ export async function listCatalogRecords(kind, { includeInactive = false } = {})
   const path = catalogPaths[kind];
   if (!path) throw new Error('Unknown catalog type.');
   const query = includeInactive ? '?limit=500&includeArchived=true' : '?limit=500';
-  const data = await readJson(await apiFetch(`${path}${query}`, { cache: 'no-store' }));
+  let response;
+  try {
+    response = await apiFetch(`${path}${query}`, { cache: 'no-store' });
+  } catch {
+    return getStaticCatalogRecords(kind);
+  }
+  if (shouldUseCatalogFallbackResponse(response)) {
+    return getStaticCatalogRecords(kind);
+  }
+  const data = await readJson(response);
+  if (data === null) {
+    return getStaticCatalogRecords(kind);
+  }
   const records = Array.isArray(data) ? data : [];
   return includeInactive ? records : records.filter((record) =>
     isCatalogRecordActive(record)

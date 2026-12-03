@@ -105,8 +105,8 @@ export default function LabDashboardPage() {
       sessionStorage.removeItem('zestmed_lab_active_tab');
     } catch (_) {}
     await logoutStaff();
-    addToast('Logged out of Lab Executive portal.', 'info');
-    navigate('/lab/login', { replace: true });
+    addToast('Exited Lab Executive portal.', 'info');
+    navigate('/', { replace: true });
   };
 
   // Lab navigation state: /lab and /lab-dashboard always default to Lab Dashboard Overview
