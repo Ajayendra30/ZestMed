@@ -16,6 +16,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '30mb' }));
+app.get('/', (_req, res) => res.json({ success: true, status: 'ok', service: 'ZESTMED Express API' }));
 app.use('/api', apiRoutes);
 app.use('/api', notFoundHandler);
 app.use(errorHandler);

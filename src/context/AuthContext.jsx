@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useToast } from './ToastContext';
+import { resolveApiUrl } from '../lib/apiUrl';
 import {
   getRegisteredPatient,
   saveRegisteredPatient,
@@ -34,7 +35,7 @@ const hasVerifiedPatientToken = (phone) => {
 
 const revokeStoredPatientToken = () => {
   const token = sessionStorage.getItem('zestmed_patient_token');
-  if (token) fetch('/api/v1/patient-auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  if (token) fetch(resolveApiUrl('/api/v1/patient-auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
   sessionStorage.removeItem('zestmed_patient_token');
   sessionStorage.removeItem('zestmed_patient_token_meta');
 };
@@ -400,7 +401,7 @@ export const AuthProvider = ({ children }) => {
 
     const patientToken = sessionStorage.getItem('zestmed_patient_token');
     if (patientToken) {
-      fetch('/api/v1/patient-auth/logout', {
+      fetch(resolveApiUrl('/api/v1/patient-auth/logout'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${patientToken}` },
       }).catch(() => {});

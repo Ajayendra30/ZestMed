@@ -1,4 +1,5 @@
 import { apiFetch } from '../lib/databaseClient.js';
+import { resolveApiUrl } from '../lib/apiUrl.js';
 import { getStaticCatalogRecords, shouldUseCatalogFallbackResponse } from './catalogFallback.js';
 
 const catalogPaths = Object.freeze({
@@ -25,6 +26,17 @@ const readJson = async (response) => {
   return payload?.data ?? payload;
 };
 
+const normalizeRecordUrls = (record) => {
+  if (!record || typeof record !== 'object') return record;
+  const next = { ...record };
+  for (const key of ['image_url', 'image', 'avatar', 'fallback_image_url', 'therapist_avatar', 'report_url']) {
+    if (typeof next[key] === 'string' && next[key].startsWith('/api/')) {
+      next[key] = resolveApiUrl(next[key]);
+    }
+  }
+  return next;
+};
+
 export async function listCatalogRecords(kind, { includeInactive = false } = {}) {
   const path = catalogPaths[kind];
   if (!path) throw new Error('Unknown catalog type.');
@@ -42,7 +54,7 @@ export async function listCatalogRecords(kind, { includeInactive = false } = {})
   if (data === null) {
     return getStaticCatalogRecords(kind);
   }
-  const records = Array.isArray(data) ? data : [];
+  const records = (Array.isArray(data) ? data : []).map(normalizeRecordUrls);
   return includeInactive ? records : records.filter((record) =>
     isCatalogRecordActive(record)
   );
@@ -97,5 +109,5 @@ export async function uploadCatalogImage(file, kind) {
   });
   const result = await readJson(response);
   const query = new URLSearchParams({ bucket: 'catalog', path: result.path || path, token: result.token });
-  return `/api/storage/file?${query.toString()}`;
+  return resolveApiUrl(`/api/storage/file?${query.toString()}`);
 }

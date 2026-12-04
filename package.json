@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "start": "node server.js",
     "server": "node server.js",
     "provision:staff": "node scripts/provision-staff-account.js",
     "test": "node --test",

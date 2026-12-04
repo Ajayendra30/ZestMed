@@ -3,6 +3,7 @@ import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { getAuthenticatedUser, getAuthToken } from '../utils/authGuard';
 import { calculateCartPricing } from '../utils/cartPricing';
+import { resolveApiUrl } from '../lib/apiUrl';
 
 const CartContext = createContext(null);
 
@@ -76,7 +77,7 @@ export const CartProvider = ({ children }) => {
     // 2. Fetch authenticated user's actual cart from backend / database
     const token = getAuthToken();
     if (token && typeof fetch !== 'undefined') {
-      fetch('/api/cart', {
+      fetch(resolveApiUrl('/api/cart'), {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -94,7 +95,7 @@ export const CartProvider = ({ children }) => {
             } catch (_) {}
           } else if (initialUserCart.length > 0) {
             // Push existing local items for this user to backend
-            fetch('/api/cart/sync', {
+            fetch(resolveApiUrl('/api/cart/sync'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -123,7 +124,7 @@ export const CartProvider = ({ children }) => {
 
     const token = getAuthToken();
     if (token && typeof fetch !== 'undefined') {
-      fetch('/api/cart/sync', {
+      fetch(resolveApiUrl('/api/cart/sync'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -216,7 +217,7 @@ export const CartProvider = ({ children }) => {
 
       const token = getAuthToken();
       if (token && typeof fetch !== 'undefined') {
-        fetch('/api/cart/clear', {
+        fetch(resolveApiUrl('/api/cart/clear'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

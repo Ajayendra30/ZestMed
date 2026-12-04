@@ -1,4 +1,5 @@
 import { apiFetch, databaseClient, isDatabaseConfigured } from '../lib/databaseClient.js';
+import { resolveApiUrl } from '../lib/apiUrl.js';
 import { isCatalogRecordAvailable, listCatalogRecords } from './catalogManagementService.js';
 import { matchesSpecialty } from '../mock-data/doctorsData.js';
 import { getAuthenticatedUser } from '../utils/authGuard.js';
@@ -387,7 +388,7 @@ export const uploadPatientAvatar = async (file, phone) => {
     path: uploaded.path || filePath,
     token: uploaded.token || '',
   });
-  return `/api/storage/file?${params.toString()}`;
+  return resolveApiUrl(`/api/storage/file?${params.toString()}`);
 };
 
 /**
@@ -1281,7 +1282,11 @@ export const placeMedicineOrder = async (orderData) => {
   try {
     result = await response.json();
   } catch {
-    throw new Error('The order service returned an invalid response. Please retry.');
+    throw new Error(
+      response.status === 404
+        ? 'The order API endpoint is not available (404). Deploy the backend server or configure VITE_API_BASE_URL.'
+        : 'The order service returned an invalid response. Please retry.'
+    );
   }
   if (!response.ok || !result?.success || !result?.order) {
     throw new Error(result?.message || 'The medicine order could not be saved. Please retry.');

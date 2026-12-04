@@ -20,6 +20,7 @@
  */
 
 import { databaseClient, isDatabaseConfigured } from '../lib/databaseClient.js';
+import { resolveApiUrl } from '../lib/apiUrl.js';
 import { getRegisteredPatient } from '../utils/patientRegistry.js';
 
 // Configuration Constants
@@ -347,7 +348,7 @@ const verifyFallbackPatientOtp = async (clean, code) => {
 
 const postPatientAuth = async (endpoint, payload, fallbackHandler = null) => {
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch(resolveApiUrl(endpoint), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

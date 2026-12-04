@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { resolveApiUrl } from '../lib/apiUrl';
 
 const StaffAuthContext = createContext(null);
 const TOKEN_KEY = 'zestmed_staff_token';
@@ -53,7 +54,7 @@ export const StaffAuthProvider = ({ children }) => {
       return false;
     }
     try {
-      const response = await fetch('/api/v1/auth/session', { headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(resolveApiUrl('/api/v1/auth/session'), { headers: { Authorization: `Bearer ${token}` } });
       const data = await readJson(response);
       setUser(data.user);
       setExpiresAt((data.user?.exp || 0) * 1000);
@@ -80,7 +81,7 @@ export const StaffAuthProvider = ({ children }) => {
   const requestOtp = useCallback(async (role, phone) => {
     const portal = role === 'admin' ? 'admin' : 'lab';
     try {
-      const response = await fetch(`/api/v1/staff-auth/${portal}/request-otp`, {
+      const response = await fetch(resolveApiUrl(`/api/v1/staff-auth/${portal}/request-otp`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone }),
@@ -94,7 +95,7 @@ export const StaffAuthProvider = ({ children }) => {
   const verifyOtp = useCallback(async (role, phone, otp) => {
     const portal = role === 'admin' ? 'admin' : 'lab';
     try {
-      const response = await fetch(`/api/v1/staff-auth/${portal}/verify-otp`, {
+      const response = await fetch(resolveApiUrl(`/api/v1/staff-auth/${portal}/verify-otp`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, otp }),
@@ -133,7 +134,7 @@ export const StaffAuthProvider = ({ children }) => {
 
     setIsLoading(true);
     try {
-      const response = await fetch(`/api/v1/staff-auth/${portal}/portal-session`, {
+      const response = await fetch(resolveApiUrl(`/api/v1/staff-auth/${portal}/portal-session`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       });
@@ -158,7 +159,7 @@ export const StaffAuthProvider = ({ children }) => {
   const logout = useCallback(async () => {
     const token = sessionStorage.getItem(TOKEN_KEY);
     try {
-      if (token) await fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      if (token) await fetch(resolveApiUrl('/api/v1/auth/logout'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
     } catch {}
     clearStaffSession();
   }, [clearStaffSession]);

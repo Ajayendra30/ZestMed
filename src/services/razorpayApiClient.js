@@ -1,8 +1,10 @@
+import { resolveApiUrl } from '../lib/apiUrl.js';
+
 const postJson = async (path, payload, token, fetchImpl) => {
   if (!token) throw new Error('Please sign in before starting checkout.');
   let response;
   try {
-    response = await fetchImpl(path, {
+    response = await fetchImpl(resolveApiUrl(path), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -19,7 +21,14 @@ const postJson = async (path, payload, token, fetchImpl) => {
     const text = await response.text();
     data = text ? JSON.parse(text) : null;
   } catch {
-    throw new Error('The payment service returned an invalid response. Please retry.');
+    throw new Error(
+      response.status === 404
+        ? 'Online payment backend is not available (404). Deploy the backend server or configure VITE_API_BASE_URL.'
+        : 'The payment service returned an invalid response. Please retry.'
+    );
+  }
+  if (response.status === 404 && !data) {
+    throw new Error('Online payment backend is not available (404). Deploy the backend server or configure VITE_API_BASE_URL.');
   }
   return { response, data };
 };

@@ -65,6 +65,9 @@ export default function CartDrawer() {
     setLastPayment(paymentData);
     setCheckoutError('');
     const checkoutRef = checkoutAttemptRef.current || `${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const isOfflinePayment = !paymentData?.verified && (
+      paymentData?.paymentId === 'PAY_ON_DELIVERY' || paymentData?.status === 'Pending Collection'
+    );
 
     try {
 
@@ -87,8 +90,8 @@ export default function CartDrawer() {
         status: 'Confirmed',
         hub: 'Dispur Express Delivery Hub, Guwahati',
         deliveryAddress: user?.address || 'Guwahati Central Delivery Hub, Assam',
-        paymentMethod: `Razorpay (${paymentData?.method || 'UPI'} - Verified)`,
-        paymentStatus: 'Paid (Online / Razorpay Verified)',
+        paymentMethod: isOfflinePayment ? 'Cash on Delivery' : `Razorpay (${paymentData?.method || 'UPI'} - Verified)`,
+        paymentStatus: isOfflinePayment ? 'Pending (Pay on Delivery)' : 'Paid (Online / Razorpay Verified)',
         paymentId: paymentData?.paymentId,
         orderId: paymentData?.orderId,
         totalAmount: roundCurrency(orderMedTotal + (medicineItems.length > 0 ? FIXED_DELIVERY_CHARGE : 0)),
@@ -165,8 +168,8 @@ export default function CartDrawer() {
             userId: user?.id || null,
             userEmail: user?.email || '',
             status: 'Pending Approval',
-            paymentStatus: 'Paid (UPI / Razorpay Verified)',
-            paymentMethod: `Razorpay (${paymentData?.method || 'UPI'} - Verified)`,
+            paymentStatus: isOfflinePayment ? 'Pending (Pay on Visit)' : 'Paid (UPI / Razorpay Verified)',
+            paymentMethod: isOfflinePayment ? 'Pay on Visit' : `Razorpay (${paymentData?.method || 'UPI'} - Verified)`,
             paymentId: paymentData?.paymentId || '',
             orderId: paymentData?.orderId || '',
             price: item.price || 0,
@@ -215,11 +218,17 @@ export default function CartDrawer() {
       window.dispatchEvent(new CustomEvent('zestmed_booking_updated'));
       return { success: true };
     } catch (err) {
+      paymentHandledRef.current = false;
       const message = err?.message || 'Bookings could not be saved to the database.';
-      console.error('Paid checkout could not be saved to SQLite:', err);
+      console.error('Checkout could not be saved to SQLite:', err);
       setCheckoutError(message);
       setIsCheckingOut(false);
-      addToast(`Payment completed, but booking data could not be saved. ${message}`, 'error');
+      addToast(
+        isOfflinePayment
+          ? `Order or booking could not be saved. ${message}`
+          : `Payment completed, but booking data could not be saved. ${message}`,
+        'error'
+      );
       return { success: false, message };
     }
   };
@@ -282,11 +291,21 @@ export default function CartDrawer() {
           </div>
 
           {/* Checkout Completed State */}
-          {checkoutError ? (
+          {checkoutError ? (() => {
+            const wasOffline = !lastPayment?.verified && (
+              lastPayment?.paymentId === 'PAY_ON_DELIVERY' || lastPayment?.status === 'Pending Collection'
+            );
+            return (
             <div className="flex-1 p-6 flex flex-col items-center justify-center text-center">
               <AlertTriangle className="w-12 h-12 text-amber-500 mb-4" />
-              <h3 className="text-lg font-bold text-dark">Payment received, booking save needs a retry</h3>
-              <p className="text-xs text-muted mt-2 max-w-xs leading-relaxed">Your payment was verified. The booking has not been confirmed yet, so please retry saving it before leaving this screen.</p>
+              <h3 className="text-lg font-bold text-dark">
+                {wasOffline ? 'Order save needs a retry' : 'Payment received, booking save needs a retry'}
+              </h3>
+              <p className="text-xs text-muted mt-2 max-w-xs leading-relaxed">
+                {wasOffline
+                  ? 'Your order or booking has not been confirmed yet, so please retry saving it before leaving this screen.'
+                  : 'Your payment was verified. The booking has not been confirmed yet, so please retry saving it before leaving this screen.'}
+              </p>
               <p className="text-xs text-rose-700 mt-3 max-w-xs">{checkoutError}</p>
               <button
                 type="button"
@@ -294,10 +313,11 @@ export default function CartDrawer() {
                 onClick={retrySavingPaidCheckout}
                 className="bg-[#008F83] hover:bg-[#007a70] disabled:opacity-60 text-white font-bold w-full py-3 text-xs sm:text-sm rounded-xl mt-6 transition shadow-sm"
               >
-                {isCheckingOut ? 'Saving bookings…' : 'Retry saving bookings'}
+                {isCheckingOut ? 'Saving…' : wasOffline ? 'Retry saving order' : 'Retry saving bookings'}
               </button>
             </div>
-          ) : checkoutComplete ? (
+            );
+          })() : checkoutComplete ? (
             <div className="flex-1 p-6 flex flex-col items-center justify-center text-center">
               <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-4">
                 <CheckCircle2 className="w-9 h-9" />

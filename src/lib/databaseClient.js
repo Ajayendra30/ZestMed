@@ -1,4 +1,5 @@
 import { DatabaseQueryBuilder } from './queryBuilder.js';
+import { resolveApiUrl } from './apiUrl.js';
 
 const storageTokens = new Map();
 const channels = new Set();
@@ -89,7 +90,8 @@ export const getDatabaseAuthHeaders = (targetUrl = '') => {
 
 export const apiFetch = (input, init = {}) => {
   const headers = new Headers({ ...getDatabaseAuthHeaders(input), ...(init.headers || {}) });
-  return fetch(input, { ...init, headers });
+  const resolvedInput = typeof input === 'string' ? resolveApiUrl(input) : input;
+  return fetch(resolvedInput, { ...init, headers });
 };
 
 const parseResponse = async (response) => {
@@ -121,7 +123,7 @@ const executeDatabaseQuery = async (payload) => {
   let response;
   try {
     const token = buildSessionToken('/api/database/query');
-    response = await fetch('/api/database/query', {
+    response = await fetch(resolveApiUrl('/api/database/query'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -163,7 +165,7 @@ const encodeStorageFile = async (file) => {
 const storageRequest = async (path, body, method = 'POST') => {
   const token = buildSessionToken(path);
   try {
-    const response = await fetch(path, {
+    const response = await fetch(resolveApiUrl(path), {
       method,
       headers: {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -199,7 +201,7 @@ const storage = {
         const token = storageTokens.get(`${bucket}/${cleanPath}`) || '';
         const params = new URLSearchParams({ bucket, path: cleanPath });
         if (token) params.set('token', token);
-        return { data: { publicUrl: `/api/storage/file?${params.toString()}` } };
+        return { data: { publicUrl: resolveApiUrl(`/api/storage/file?${params.toString()}`) } };
       },
 
       async createSignedUrl(path, expiresIn = 3600) {
